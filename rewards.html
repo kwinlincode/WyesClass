@@ -1,0 +1,1012 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>🎁 獎勵兌換系統 - Firebase</title>
+  <!-- Firebase SDK -->
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+  <script src="auth-guard.js"></script>
+  <style>
+    :root {
+      --bg-start: #f8fafc;
+      --bg-end: #eef2ff;
+      --panel: #ffffff;
+      --text: #111827;
+      --muted: #475569;
+      --border: #e5e7eb;
+      --accent: #6366f1;
+      --accent-2: #8b5cf6;
+      --chip: #f1f5f9;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --seat-start: #22d3ee;
+      --seat-end:   #06b6d4;
+      --card-bg:    #fff7ed;
+      --card-border:#fed7aa;
+      --card-hover: #fdba74;
+      --name-max: 1.05;
+      --name-min: 0.82;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:'Microsoft JhengHei','PingFang TC','Helvetica Neue',Arial,sans-serif;background:linear-gradient(135deg,var(--bg-start),var(--bg-end));color:var(--text);min-height:100vh}
+    a{color:inherit}
+    
+    nav{position:sticky;top:0;background:rgba(255,255,255,.85);backdrop-filter: blur(6px);border-bottom:1px solid var(--border);padding:10px 16px;display:flex;align-items:center;justify-content:space-between;z-index:10}
+    nav .left{display:flex;align-items:center;gap:12px}
+    nav .links a{color:var(--text);text-decoration:none;margin-left:12px}
+    
+    .container{max-width:1200px;margin:20px auto;padding:0 16px}
+    .panel{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:20px;box-shadow:0 12px 30px rgba(0,0,0,.06);margin-bottom:16px}
+    h1,h2{margin:0 0 16px}
+    
+    .controls{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+    label{font-weight:700;margin-bottom:6px;display:block}
+    select, input, button{font-size:15px}
+    select, input[type=number]{padding:10px 12px;border:2px solid var(--border);background:#fff;color:var(--text);border-radius:12px;min-width:140px}
+    .btn{padding:10px 14px;border:none;border-radius:12px;background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#fff;font-weight:700;cursor:pointer;transition:all .2s}
+    .btn:hover{transform:translateY(-2px);box-shadow:0 6px 20px rgba(99,102,241,.3)}
+    .btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
+    .btn.ghost{background:#ffffff;color:var(--text);border:1px solid var(--border)}
+    
+    /* 兌換彈窗 */
+    .modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100;align-items:center;justify-content:center;backdrop-filter:blur(4px);padding:16px}
+    .modal.show{display:flex}
+    .modal-content{background:var(--panel);border-radius:20px;padding:22px;max-width:720px;width:100%;max-height:90vh;overflow-y:auto;box-shadow:0 20px 50px rgba(0,0,0,.3)}
+    .modal-header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}
+    .modal-header h2{margin:0}
+    .modal-close{background:var(--chip);border:none;width:36px;height:36px;border-radius:50%;cursor:pointer;font-size:18px;flex-shrink:0}
+    .modal-student{display:flex;align-items:center;justify-content:space-between;gap:12px;background:linear-gradient(135deg,#667eea,#764ba2);color:#fff;border-radius:14px;padding:14px 16px;margin-bottom:16px}
+    .modal-student .who{font-weight:800;font-size:1.05rem}
+    .modal-student .pts{font-size:1.8rem;font-weight:900}
+    .modal-student .sub{opacity:.85;font-size:.85rem;margin-top:2px}
+
+    .rewards-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-top:0}
+    .reward-card{background:#fff;border:2px solid var(--border);border-radius:16px;padding:14px;transition:all .2s}
+    .reward-card:hover{border-color:var(--accent);box-shadow:0 8px 20px rgba(0,0,0,.08)}
+    .reward-card.insufficient{opacity:.55}
+    .reward-card .icon{font-size:2.4rem;margin-bottom:6px;text-align:center}
+    .reward-card h3{margin:0 0 4px;font-size:1.05rem;color:var(--text);text-align:center}
+    .reward-card .description{color:var(--muted);font-size:.8rem;margin-bottom:8px;min-height:0;text-align:center}
+    .reward-card .cost-points{font-size:1.15rem;font-weight:900;color:var(--accent);text-align:center;margin-bottom:10px}
+    .reward-card .quantity-control{display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px}
+    .reward-card .quantity-control label{font-size:.85rem;color:var(--muted);margin:0}
+    .reward-card .quantity-control input[type=number]{width:72px;padding:8px;border:2px solid var(--border);border-radius:8px;font-size:1rem;text-align:center;min-width:0}
+    .reward-card .redeem-btn{padding:10px 16px;border:none;border-radius:10px;background:linear-gradient(135deg,var(--success),#059669);color:#fff;font-weight:700;cursor:pointer;font-size:.95rem;width:100%}
+    .reward-card.insufficient .redeem-btn{background:#ccc;cursor:not-allowed}
+
+    .history-panel{margin-top:16px;padding-top:14px;border-top:1px dashed var(--border)}
+    .history-panel .label{color:var(--muted);font-weight:700;font-size:.9rem}
+    .history-list{margin-top:10px}
+    .history-item{display:flex;flex-direction:column;align-items:stretch;padding:10px 12px;background:var(--chip);border:1px solid var(--border);border-radius:10px;margin-bottom:8px;gap:8px}
+    .history-item .info{flex:1;color:var(--text)}
+    .history-item .info strong{font-weight:700}
+    .history-item .time{color:var(--muted);font-size:.8rem;margin-top:2px}
+    .history-item .delete-btn{padding:6px 12px;border:none;border-radius:8px;background:linear-gradient(135deg,var(--danger),#dc2626);color:#fff;font-weight:600;cursor:pointer;font-size:.85rem;white-space:nowrap}
+
+    .log-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+    .log-group{border:1px solid var(--border);border-radius:14px;margin-bottom:14px;overflow:hidden}
+    .log-group h3{margin:0;padding:12px 14px;background:var(--chip);font-size:1.05rem;display:flex;justify-content:space-between;gap:8px}
+    .log-group h3 .pending{color:var(--danger);font-size:.85rem}
+    .log-row{padding:12px 14px;border-top:1px solid var(--border);display:grid;gap:8px}
+    .log-row .meta{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:flex-start}
+    .log-row .who{font-weight:800}
+    .log-row .time{color:var(--muted);font-size:.85rem}
+    .log-status{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:800}
+    .log-status.done{background:#dcfce7;color:#166534}
+    .log-status.partial{background:#fef3c7;color:#92400e}
+    .log-status.pending{background:#fee2e2;color:#991b1b}
+    .log-edit{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+    .log-edit label{margin:0;font-size:.85rem;color:var(--muted);font-weight:700}
+    .log-edit input[type=number]{width:64px;min-width:0;padding:6px 8px;text-align:center}
+    .log-actions{display:flex;flex-wrap:wrap;gap:6px}
+    
+    /* 管理員面板 */
+    .admin-panel h3{color:var(--accent);margin:0;cursor:pointer;user-select:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .admin-panel h3:hover{opacity:.85}
+    #adminPanel.collapsed{padding-top:16px;padding-bottom:16px}
+    #adminPanel.collapsed .admin-panel h3{margin:0}
+    #adminPanel.collapsed #adminBody{display:none}
+    #adminPanel:not(.collapsed) #adminBody{display:block;margin-top:12px}
+    .reward-form{display:grid;gap:12px;margin-bottom:16px}
+    .form-row{display:grid;grid-template-columns:2fr 3fr 1fr;gap:12px}
+    .form-row input{width:100%}
+    
+    .existing-rewards{margin-top:16px}
+    .reward-item{display:flex;align-items:center;justify-content:space-between;padding:12px;background:var(--chip);border-radius:8px;margin-bottom:8px}
+    .reward-item .info{flex:1}
+    .reward-item .actions{display:flex;gap:8px}
+    .reward-item .btn-sm{padding:6px 12px;font-size:.85rem}
+    
+    .stat{display:inline-flex;align-items:center;gap:8px;background:var(--chip);border:1px solid var(--border);border-radius:999px;padding:7px 12px;color:var(--muted);font-size:.9rem}
+    .bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+    .hint{color:var(--muted);font-weight:400}
+
+    .pick-wrap{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:flex-start}
+    .pick-block{min-width:0}
+    .pick-row{display:flex;flex-wrap:wrap;gap:8px}
+    .pick-btn{padding:10px 18px;border:2px solid var(--border);background:#fff;color:var(--text);border-radius:12px;font-weight:800;cursor:pointer;font-size:15px}
+    .pick-btn:hover{border-color:var(--accent);color:var(--accent)}
+    .pick-btn.active{background:linear-gradient(135deg,var(--accent),var(--accent-2));border-color:transparent;color:#fff}
+
+    .grid{display:grid;grid-template-columns:repeat(8,1fr);gap:8px}
+    @media (max-width:1200px){.grid{grid-template-columns:repeat(6,1fr)}}
+    @media (max-width:900px){.grid{grid-template-columns:repeat(4,1fr)}}
+    @media (max-width:600px){.grid{grid-template-columns:repeat(3,1fr)}}
+
+    .card{position:relative;background:var(--card-bg);border:2px solid var(--card-border);border-radius:12px;padding:10px 8px 8px;cursor:pointer;transition:transform .12s ease, box-shadow .12s ease, border-color .12s ease;min-height:72px;display:flex;flex-direction:column;justify-content:flex-end}
+    .card:hover{transform:translateY(-1px);box-shadow:0 6px 16px rgba(0,0,0,.08);border-color:var(--card-hover)}
+    .card.boy{background:#e8f4fd;border-color:#93c5fd}
+    .card.boy:hover{border-color:#60a5fa}
+    .card.girl{background:#fce8f0;border-color:#f9a8d4}
+    .card.girl:hover{border-color:#f472b6}
+    .card.selected{border:2px solid var(--accent);box-shadow:0 0 0 3px rgba(99,102,241,.18)}
+    .head{position:relative;display:flex;align-items:center;gap:6px;padding-right:36px;min-height:28px}
+    .seat{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:7px;background:linear-gradient(135deg,var(--seat-start),var(--seat-end));color:#fff;font-weight:900;flex:0 0 24px;font-size:.75rem;z-index:1}
+    .name{position:absolute;left:50%;transform:translateX(-50%);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:calc(100% - 70px);font-weight:900;letter-spacing:.1px;font-size:calc(var(--name-max)*1rem);line-height:1.2}
+    .points{position:absolute;right:6px;top:6px;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;border:2px solid #c7d2fe;box-shadow:0 4px 10px rgba(99,102,241,.25);font-weight:900;font-size:.8rem}
+
+    .empty{padding:40px;text-align:center;color:var(--muted);font-size:1.1rem}
+  </style>
+</head>
+<body>
+  <nav>
+    <div class="left">
+      <strong>🎁 獎勵兌換系統</strong>
+      <span class="stat">用點數兌換獎勵</span>
+    </div>
+    <div class="links">
+      <a href="index.html">🏠 回首頁</a>
+      <a href="points.html">⭐ 加點</a>
+      <a href="lottery.html">🎲 抽獎</a>
+    </div>
+  </nav>
+
+  <div class="container">
+    <!-- 選擇班級 -->
+    <div class="panel">
+      <h2>選擇班級</h2>
+      <div class="pick-wrap">
+        <div class="pick-block">
+          <label>年級</label>
+          <div id="gradeBtns" class="pick-row"></div>
+        </div>
+        <div class="pick-block" id="classBlock" style="display:none">
+          <label>班級</label>
+          <div id="classBtns" class="pick-row"></div>
+        </div>
+        <div class="bar" style="margin-left:auto;align-self:flex-end">
+          <span class="stat" id="statusText">狀態：待命</span>
+          <span class="stat" id="countText">人數：0</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 學生點數卡片 -->
+    <div class="panel">
+      <h2 style="margin-bottom:8px">學生名單 <small class="hint">（點卡片開始兌換）</small></h2>
+      <div id="cards" class="grid"></div>
+      <div id="empty" class="empty">請先選擇年級與班級</div>
+    </div>
+
+    <!-- 管理員面板 -->
+    <div class="panel collapsed" id="adminPanel">
+      <div class="admin-panel">
+        <h3 id="adminToggle">🔧 管理員：設定獎勵 <span class="hint" id="adminToggleHint">（點這裡展開）</span></h3>
+        <div id="adminBody">
+        <div class="reward-form">
+          <div class="form-row">
+            <div>
+              <label for="rewardName">獎勵名稱</label>
+              <input type="text" id="rewardName" placeholder="例如：免寫作業券">
+            </div>
+            <div>
+              <label for="rewardDesc">說明</label>
+              <input type="text" id="rewardDesc" placeholder="例如：可免寫一次作業">
+            </div>
+            <div>
+              <label for="rewardCost">所需點數</label>
+              <input type="number" id="rewardCost" placeholder="50" min="1">
+            </div>
+          </div>
+          <div>
+            <label for="rewardIcon">圖示 (emoji)</label>
+            <input type="text" id="rewardIcon" placeholder="🎫" maxlength="4">
+          </div>
+          <button class="btn" id="addRewardBtn">新增獎勵</button>
+        </div>
+        
+        <div class="existing-rewards">
+          <h4>現有獎勵列表</h4>
+          <div id="rewardsList"></div>
+        </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 兌換紀錄（依班級） -->
+    <div class="panel">
+      <h2>📋 兌換紀錄</h2>
+      <p class="hint" style="margin:0 0 12px">兌換後先記下來，發到學生手上再按「發 1 個」或「全部發完」。欠 5 個只發 3 個時，把「已發」改成 3 即可。</p>
+      <div class="log-toolbar">
+        <button type="button" class="pick-btn active" id="logFilterPending">未發完</button>
+        <button type="button" class="pick-btn" id="logFilterAll">全部</button>
+        <span class="stat" id="logCount">0 筆</span>
+      </div>
+      <div id="classLog"></div>
+    </div>
+  </div>
+
+  <!-- 兌換彈窗 -->
+  <div class="modal" id="redeemModal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>🎁 選擇獎勵</h2>
+        <button type="button" class="modal-close" id="redeemClose">✕</button>
+      </div>
+      <div class="modal-student">
+        <div>
+          <div class="who" id="modalStudentName">—</div>
+          <div class="sub" id="modalStudentMeta"></div>
+        </div>
+        <div style="text-align:right">
+          <div class="sub">目前點數</div>
+          <div class="pts" id="studentPoints">0</div>
+        </div>
+      </div>
+      <div class="rewards-grid" id="rewardsGrid"></div>
+      <div class="history-panel">
+        <div class="label">📋 這位學生的兌換（可在此發放或到最下方班級紀錄處理）</div>
+        <div class="history-list" id="historyList">
+          <div class="empty" style="padding:16px">暫無兌換記錄</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <script>
+    // 🔧 Firebase 設定
+    const firebaseConfig = {
+      apiKey: "AIzaSyBPqxlLb0HZrgUxGUVzDgwJkVZyEl4huWg",
+      authDomain: "student-lottery-system.firebaseapp.com",
+      projectId: "student-lottery-system",
+      storageBucket: "student-lottery-system.firebasestorage.app",
+      messagingSenderId: "983071986359",
+      appId: "1:983071986359:web:a1a5d82bbe058180d6b332"
+    };
+    if(!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
+
+    // ====== 狀態 ======
+    let classStudents = [];
+    let currentStudent = null;
+    let allRewards = [];
+    let studentHistory = [];
+    let allHistory = [];
+    let logShowAll = false;
+    let unsub = null;
+    let selectedGrade = null;
+    let selectedClass = null;
+    const GRADE_OPTIONS = [3, 4, 5, 6];
+    const CLASS_OPTIONS = [1, 2];
+
+    const gradeBtns = document.getElementById('gradeBtns');
+    const classBtns = document.getElementById('classBtns');
+    const classBlock = document.getElementById('classBlock');
+    const statusText = document.getElementById('statusText');
+    const countText = document.getElementById('countText');
+    const cards = document.getElementById('cards');
+    const empty = document.getElementById('empty');
+    const redeemModal = document.getElementById('redeemModal');
+    const redeemClose = document.getElementById('redeemClose');
+    const modalStudentName = document.getElementById('modalStudentName');
+    const modalStudentMeta = document.getElementById('modalStudentMeta');
+    const studentPoints = document.getElementById('studentPoints');
+    const historyList = document.getElementById('historyList');
+    
+    const rewardsGrid = document.getElementById('rewardsGrid');
+    const rewardsList = document.getElementById('rewardsList');
+    const classLog = document.getElementById('classLog');
+    const logCount = document.getElementById('logCount');
+    const logFilterPending = document.getElementById('logFilterPending');
+    const logFilterAll = document.getElementById('logFilterAll');
+
+    function recordQty(h){
+      return Math.max(1, Number(h.quantity) || 1);
+    }
+
+    function recordGiven(h){
+      if(h.givenCount === undefined || h.givenCount === null) return recordQty(h);
+      return Math.max(0, Number(h.givenCount) || 0);
+    }
+
+    function recordLeft(h){
+      return Math.max(0, recordQty(h) - recordGiven(h));
+    }
+
+    function recordStatus(h){
+      const left = recordLeft(h);
+      if(left <= 0) return { key: 'done', text: '已發完' };
+      if(recordGiven(h) > 0) return { key: 'partial', text: '部分已發' };
+      return { key: 'pending', text: '尚未發放' };
+    }
+
+    function formatTime(h){
+      if(!h.timestamp || !h.timestamp.toMillis) return '時間未知';
+      return new Date(h.timestamp.toMillis()).toLocaleString('zh-TW', {
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit'
+      });
+    }
+
+    function sortBySeat(list){
+      return list.sort((a,b)=> (Number(a.seatNumber)||0) - (Number(b.seatNumber)||0));
+    }
+
+    function autoFitName(nameEl){
+      const maxRem = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--name-max')) || 1.28;
+      const minRem = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--name-min')) || 1.00;
+      nameEl.style.fontSize = maxRem + 'rem';
+      let size = maxRem;
+      let guard = 0;
+      while (nameEl.scrollWidth > nameEl.clientWidth && size > minRem && guard < 20){
+        size -= 0.06;
+        nameEl.style.fontSize = size + 'rem';
+        guard++;
+      }
+    }
+
+    function renderGradeButtons(){
+      gradeBtns.innerHTML = GRADE_OPTIONS.map(g =>
+        `<button type="button" class="pick-btn${selectedGrade === g ? ' active' : ''}" data-grade="${g}">${g} 年級</button>`
+      ).join('');
+    }
+
+    function renderClassButtons(){
+      if(!selectedGrade){
+        classBlock.style.display = 'none';
+        classBtns.innerHTML = '';
+        return;
+      }
+      classBlock.style.display = 'block';
+      classBtns.innerHTML = CLASS_OPTIONS.map(c =>
+        `<button type="button" class="pick-btn${selectedClass === c ? ' active' : ''}" data-class="${c}">${c} 班</button>`
+      ).join('');
+    }
+
+    // ====== 載入學生資料 ======
+    async function loadStudents(){
+      statusText.textContent = '狀態：就緒';
+      renderGradeButtons();
+      renderClassButtons();
+    }
+
+    function clearCards(){
+      if(unsub){ unsub(); unsub = null; }
+      classStudents = [];
+      cards.innerHTML = '';
+      empty.style.display = 'block';
+      empty.textContent = '請先選擇年級與班級';
+      countText.textContent = '人數：0';
+      clearStudentDisplay();
+    }
+
+    function watchClass(g, c){
+      if(unsub){ unsub(); unsub = null; }
+      empty.style.display = 'none';
+      cards.innerHTML = '';
+      statusText.textContent = '狀態：監聽中…';
+
+      unsub = db.collection('students')
+        .where('grade', '==', g)
+        .where('class', '==', c)
+        .onSnapshot(
+          snap => {
+            const list = [];
+            snap.forEach(doc => {
+              const data = doc.data();
+              if(data.status === 'archived') return;
+              list.push({id: doc.id, ...data});
+            });
+            classStudents = sortBySeat(list);
+            renderCards();
+            countText.textContent = `人數：${list.length}`;
+            statusText.textContent = '狀態：即時';
+            if(currentStudent){
+              const fresh = classStudents.find(s => s.id === currentStudent.id);
+              if(fresh){
+                currentStudent = fresh;
+                displayStudent();
+                renderRewards();
+              } else {
+                clearStudentDisplay();
+              }
+            }
+          },
+          err => {
+            console.error(err);
+            statusText.textContent = '狀態：錯誤';
+          }
+        );
+    }
+
+    function cardHTML(s){
+      const seat = s.seatNumber ?? '-';
+      const name = s.name || '';
+      const pts = Number(s.points || 0);
+      const selected = currentStudent && currentStudent.id === s.id ? ' selected' : '';
+      const g = String(s.gender || '').trim().toUpperCase();
+      const genderClass = g === 'M' || s.gender === '男' ? ' boy' : (g === 'F' || s.gender === '女' ? ' girl' : '');
+      return `
+        <div class="card${selected}${genderClass}" data-id="${s.id}" title="${seat}號 ${name}">
+          <div class="points">${pts}</div>
+          <div class="head">
+            <div class="seat">${seat}</div>
+            <div class="name">${name}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderCards(){
+      if(classStudents.length === 0){
+        cards.innerHTML = '';
+        empty.style.display = 'block';
+        empty.textContent = '這個班級沒有在學學生';
+        return;
+      }
+      empty.style.display = 'none';
+      cards.innerHTML = classStudents.map(cardHTML).join('');
+      cards.querySelectorAll('.card').forEach(el => {
+        el.addEventListener('click', () => selectStudent(el.getAttribute('data-id')));
+      });
+      cards.querySelectorAll('.card .name').forEach(autoFitName);
+    }
+
+    async function selectStudent(id){
+      const student = classStudents.find(s => s.id === id);
+      if(!student) return;
+      currentStudent = student;
+      cards.querySelectorAll('.card').forEach(el => {
+        el.classList.toggle('selected', el.getAttribute('data-id') === id);
+      });
+      displayStudent();
+      renderRewards();
+      redeemModal.classList.add('show');
+      await loadStudentHistory();
+    }
+
+    function closeRedeemModal(){
+      redeemModal.classList.remove('show');
+    }
+
+    function clearStudentDisplay() {
+      currentStudent = null;
+      closeRedeemModal();
+      cards.querySelectorAll('.card.selected').forEach(el => el.classList.remove('selected'));
+    }
+
+    // ====== 事件監聽器 ======
+    gradeBtns.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-grade]');
+      if(!btn) return;
+      const g = Number(btn.getAttribute('data-grade'));
+      selectedGrade = g;
+      selectedClass = null;
+      renderGradeButtons();
+      renderClassButtons();
+      clearCards();
+    });
+
+    classBtns.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-class]');
+      if(!btn || !selectedGrade) return;
+      const c = Number(btn.getAttribute('data-class'));
+      selectedClass = c;
+      renderClassButtons();
+      clearStudentDisplay();
+      watchClass(selectedGrade, c);
+    });
+
+    function displayStudent() {
+      if(!currentStudent) return;
+      modalStudentName.textContent = currentStudent.name || '(未設定姓名)';
+      modalStudentMeta.textContent = `${currentStudent.grade || ''}年${currentStudent.class || ''}班 ${currentStudent.seatNumber || ''}號`;
+      studentPoints.textContent = currentStudent.points || 0;
+    }
+
+    // ====== 載入學生兌換歷史 ======
+    async function loadStudentHistory() {
+      if(!currentStudent) return;
+      
+      try {
+        const snap = await db.collection('redemption_history')
+          .where('studentId', '==', currentStudent.id)
+          .orderBy('timestamp', 'desc')
+          .get();
+        
+        studentHistory = snap.docs.map(d => ({id: d.id, ...d.data()}));
+        renderHistory();
+      } catch(e) {
+        console.error('載入歷史失敗:', e);
+        // 如果沒有索引，改用不排序的方式
+        try {
+          const snap = await db.collection('redemption_history')
+            .where('studentId', '==', currentStudent.id)
+            .get();
+          
+          studentHistory = snap.docs.map(d => ({id: d.id, ...d.data()}));
+          // 手動排序
+          studentHistory.sort((a, b) => {
+            const timeA = a.timestamp?.toMillis() || 0;
+            const timeB = b.timestamp?.toMillis() || 0;
+            return timeB - timeA; // 降序
+          });
+          renderHistory();
+        } catch(e2) {
+          console.error('載入歷史失敗（第二次）:', e2);
+          studentHistory = [];
+          renderHistory();
+        }
+      }
+    }
+
+    function historyRowHTML(h, compact){
+      const qty = recordQty(h);
+      const given = recordGiven(h);
+      const left = recordLeft(h);
+      const st = recordStatus(h);
+      const unitCost = Number(h.cost || 0);
+      return `
+        <div class="${compact ? 'history-item' : 'log-row'}" data-id="${h.id}">
+          <div class="${compact ? 'info' : 'meta'}">
+            <div>
+              ${compact ? '' : `<div class="who">${h.seatNumber || '-'}號 ${h.name || '(未命名)'}</div>`}
+              <strong>🎁 ${h.rewardName || '未命名獎勵'}</strong>
+              <span class="log-status ${st.key}">${st.text}</span>
+              <div class="time">應發 ${qty}　已發 ${given}　未發 ${left}　·　${unitCost} 點/個　·　${formatTime(h)}</div>
+            </div>
+          </div>
+          <div class="log-edit">
+            <label>應發</label>
+            <input type="number" min="1" value="${qty}" class="qty-input">
+            <label>已發</label>
+            <input type="number" min="0" value="${given}" class="given-input">
+            <button type="button" class="btn btn-sm" data-act="save">儲存修改</button>
+          </div>
+          <div class="log-actions">
+            <button type="button" class="btn btn-sm" data-act="give1" ${left <= 0 ? 'disabled' : ''}>發 1 個</button>
+            <button type="button" class="btn btn-sm" data-act="giveAll" ${left <= 0 ? 'disabled' : ''}>全部發完</button>
+            <button type="button" class="delete-btn" data-act="delete">刪除</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function bindHistoryRow(root){
+      root.querySelectorAll('[data-id]').forEach(row => {
+        const id = row.getAttribute('data-id');
+        row.querySelector('[data-act="give1"]')?.addEventListener('click', () => giveRecord(id, 1));
+        row.querySelector('[data-act="giveAll"]')?.addEventListener('click', () => giveRecord(id, 'all'));
+        row.querySelector('[data-act="save"]')?.addEventListener('click', () => {
+          const qty = Math.max(1, Math.floor(Number(row.querySelector('.qty-input').value) || 1));
+          const given = Math.max(0, Math.floor(Number(row.querySelector('.given-input').value) || 0));
+          saveRecordCounts(id, qty, given);
+        });
+        row.querySelector('[data-act="delete"]')?.addEventListener('click', () => deleteHistoryRecord(id));
+      });
+    }
+
+    function renderHistory() {
+      if(studentHistory.length === 0) {
+        historyList.innerHTML = '<div class="empty" style="padding:16px">暫無兌換記錄</div>';
+        return;
+      }
+      historyList.innerHTML = studentHistory.map(h => historyRowHTML(h, true)).join('');
+      bindHistoryRow(historyList);
+    }
+
+    async function loadAllHistory(){
+      try {
+        const snap = await db.collection('redemption_history').get();
+        allHistory = snap.docs.map(d => ({id: d.id, ...d.data()}));
+        allHistory.sort((a, b) => {
+          const timeA = a.timestamp && a.timestamp.toMillis ? a.timestamp.toMillis() : 0;
+          const timeB = b.timestamp && b.timestamp.toMillis ? b.timestamp.toMillis() : 0;
+          return timeB - timeA;
+        });
+        renderClassLog();
+      } catch(e) {
+        console.error(e);
+        classLog.innerHTML = '<div class="empty">載入兌換紀錄失敗</div>';
+      }
+    }
+
+    function renderClassLog(){
+      const list = logShowAll ? allHistory : allHistory.filter(h => recordLeft(h) > 0);
+      logCount.textContent = `${list.length} 筆`;
+      if(list.length === 0){
+        classLog.innerHTML = `<div class="empty">${logShowAll ? '尚無兌換紀錄' : '目前沒有未發完的紀錄'}</div>`;
+        return;
+      }
+
+      const groups = new Map();
+      list.forEach(h => {
+        const key = `${Number(h.grade) || 0}年${Number(h.class) || 0}班`;
+        if(!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(h);
+      });
+
+      const keys = [...groups.keys()].sort((a, b) => {
+        const pa = a.split('年').map(x => parseInt(x, 10));
+        const pb = b.split('年').map(x => parseInt(x, 10));
+        if(pa[0] !== pb[0]) return pa[0] - pb[0];
+        return (pa[1] || 0) - (pb[1] || 0);
+      });
+
+      classLog.innerHTML = keys.map(key => {
+        const rows = groups.get(key);
+        const pending = rows.filter(h => recordLeft(h) > 0).length;
+        return `
+          <div class="log-group">
+            <h3>${key}<span class="pending">${pending ? `未發完 ${pending} 筆` : '已全部發完'}</span></h3>
+            ${rows.map(h => historyRowHTML(h, false)).join('')}
+          </div>
+        `;
+      }).join('');
+      bindHistoryRow(classLog);
+    }
+
+    async function refreshHistoryViews(){
+      await loadAllHistory();
+      if(currentStudent) await loadStudentHistory();
+    }
+
+    async function giveRecord(historyId, amount){
+      const rec = allHistory.find(h => h.id === historyId) || studentHistory.find(h => h.id === historyId);
+      if(!rec) return;
+      const qty = recordQty(rec);
+      const given = recordGiven(rec);
+      const next = amount === 'all' ? qty : Math.min(qty, given + 1);
+      if(next === given) return;
+      try {
+        await db.collection('redemption_history').doc(historyId).update({ givenCount: next });
+        await refreshHistoryViews();
+      } catch(e) {
+        console.error(e);
+        alert('更新發放狀態失敗');
+      }
+    }
+
+    async function saveRecordCounts(historyId, qty, given){
+      const rec = allHistory.find(h => h.id === historyId) || studentHistory.find(h => h.id === historyId);
+      if(!rec) return;
+      const oldQty = recordQty(rec);
+      const nextGiven = Math.min(qty, given);
+      const unitCost = Number(rec.cost || 0);
+      const diff = qty - oldQty;
+
+      if(diff !== 0 && rec.studentId && unitCost > 0){
+        const extraCost = diff * unitCost;
+        const verb = diff > 0 ? `再扣 ${extraCost} 點` : `退還 ${-extraCost} 點`;
+        if(!confirm(`應發從 ${oldQty} 改成 ${qty}，將對學生${verb}。確定嗎？`)) return;
+      }
+
+      try {
+        if(diff !== 0 && rec.studentId){
+          const sref = db.collection('students').doc(rec.studentId);
+          await db.runTransaction(async (tx) => {
+            const snap = await tx.get(sref);
+            if(!snap.exists) throw new Error('找不到學生');
+            const cur = Number(snap.data().points || 0);
+            const nextPts = Math.max(0, cur - diff * unitCost);
+            if(diff > 0 && cur < diff * unitCost) throw new Error('點數不足');
+            tx.update(sref, {
+              points: nextPts,
+              lastUpdated: firebase.firestore.FieldValue.serverTimestamp()
+            });
+            tx.update(db.collection('redemption_history').doc(historyId), {
+              quantity: qty,
+              givenCount: nextGiven
+            });
+          });
+        } else {
+          await db.collection('redemption_history').doc(historyId).update({
+            quantity: qty,
+            givenCount: nextGiven
+          });
+        }
+        await refreshHistoryViews();
+      } catch(e) {
+        console.error(e);
+        alert(e.message === '點數不足' ? '學生點數不足，無法增加應發數量' : '修改失敗，請重試');
+      }
+    }
+
+    // ====== 刪除兌換記錄 ======
+    window.deleteHistoryRecord = async function(historyId) {
+      if(!confirm('確定要刪除這筆兌換記錄嗎？（此操作不會退還點數）')) return;
+
+      try {
+        statusText.textContent = '狀態：刪除中…';
+        await db.collection('redemption_history').doc(historyId).delete();
+        await refreshHistoryViews();
+        statusText.textContent = '狀態：刪除成功 ✓';
+      } catch(e) {
+        console.error('刪除失敗:', e);
+        statusText.textContent = '狀態：刪除失敗';
+        alert('刪除失敗，請重試');
+      }
+    };
+
+    // ====== 載入獎勵 ======
+    async function loadRewards(){
+      try {
+        const snap = await db.collection('rewards').orderBy('cost', 'asc').get();
+        allRewards = snap.docs.map(d => ({id: d.id, ...d.data()}));
+        renderRewardsList();
+        if(currentStudent) renderRewards();
+      } catch(e) {
+        console.error(e);
+        // 如果是索引錯誤，改用不排序的方式
+        const snap = await db.collection('rewards').get();
+        allRewards = snap.docs.map(d => ({id: d.id, ...d.data()}));
+        allRewards.sort((a,b) => (a.cost||0) - (b.cost||0));
+        renderRewardsList();
+        if(currentStudent) renderRewards();
+      }
+    }
+
+    function renderRewards() {
+      if(!currentStudent) {
+        rewardsGrid.innerHTML = '<div class="empty">請先點選學生</div>';
+        return;
+      }
+
+      if(allRewards.length === 0) {
+        rewardsGrid.innerHTML = '<div class="empty">目前沒有獎勵，請在下方管理員面板新增</div>';
+        return;
+      }
+
+      const studentPts = Number(currentStudent.points || 0);
+      rewardsGrid.innerHTML = allRewards.map(r => {
+        const canAfford = studentPts >= (r.cost || 0);
+        const maxQuantity = canAfford ? Math.floor(studentPts / (r.cost || 1)) : 0;
+        return `
+          <div class="reward-card ${canAfford ? '' : 'insufficient'}" data-id="${r.id}">
+            <div class="icon">${r.icon || '🎁'}</div>
+            <h3>${r.name || '未命名獎勵'}</h3>
+            <div class="description">${r.description || ''}</div>
+            <div class="cost-points">${r.cost || 0} 點 / 個</div>
+            <div class="quantity-control">
+              <label>幾個</label>
+              <input type="number" class="quantity-input" value="${canAfford ? 1 : 0}" min="1" max="${maxQuantity}" ${canAfford ? '' : 'disabled'}>
+            </div>
+            <button class="redeem-btn" ${canAfford ? '' : 'disabled'}>兌換</button>
+          </div>
+        `;
+      }).join('');
+
+      // 綁定兌換按鈕
+      document.querySelectorAll('.reward-card .redeem-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if(btn.disabled) return;
+          const card = btn.closest('.reward-card');
+          const rewardId = card.getAttribute('data-id');
+          const quantityInput = card.querySelector('.quantity-input');
+          const quantity = Math.max(1, Math.floor(Number(quantityInput.value) || 1));
+          redeemReward(rewardId, quantity);
+        });
+      });
+
+      // 綁定數量輸入框，更新最大數量
+      document.querySelectorAll('.reward-card .quantity-input').forEach(input => {
+        input.addEventListener('input', () => {
+          const card = input.closest('.reward-card');
+          const rewardId = card.getAttribute('data-id');
+          const reward = allRewards.find(r => r.id === rewardId);
+          if(!reward || !currentStudent) return;
+          
+          const studentPts = Number(currentStudent.points || 0);
+          const maxQuantity = Math.max(0, Math.floor(studentPts / (reward.cost || 1)));
+          const currentValue = Number(input.value) || 1;
+          
+          // 更新最大數量限制
+          input.max = maxQuantity;
+          
+          if(currentValue > maxQuantity && maxQuantity > 0) {
+            input.value = maxQuantity;
+          }
+          if(currentValue < 1) {
+            input.value = 1;
+          }
+          if(maxQuantity === 0) {
+            input.value = 0;
+          }
+        });
+      });
+    }
+
+    // ====== 兌換功能 ======
+    async function redeemReward(rewardId, quantity = 1) {
+      if(!currentStudent) return;
+
+      const reward = allRewards.find(r => r.id === rewardId);
+      if(!reward) return;
+
+      const totalCost = (reward.cost || 0) * quantity;
+      if(totalCost <= 0 || quantity <= 0) return;
+
+      statusText.textContent = '狀態：兌換中…';
+
+      try {
+        const ref = db.collection('students').doc(currentStudent.id);
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(ref);
+          const curPoints = Number(snap.data()?.points || 0);
+          
+          if(curPoints < totalCost) {
+            throw new Error('點數不足');
+          }
+
+          const newPoints = curPoints - totalCost;
+          tx.update(ref, {
+            points: newPoints,
+            lastUpdated: firebase.firestore.FieldValue.serverTimestamp()
+          });
+
+          const historyRef = db.collection('redemption_history').doc();
+          tx.set(historyRef, {
+            studentId: currentStudent.id,
+            grade: currentStudent.grade,
+            class: currentStudent.class,
+            seatNumber: currentStudent.seatNumber,
+            name: currentStudent.name,
+            rewardId: reward.id,
+            rewardName: reward.name,
+            cost: reward.cost,
+            quantity: quantity,
+            givenCount: 0,
+            timestamp: firebase.firestore.FieldValue.serverTimestamp()
+          });
+        });
+
+        // 更新本地狀態
+        currentStudent.points = currentStudent.points - totalCost;
+        const local = classStudents.find(s => s.id === currentStudent.id);
+        if(local) local.points = currentStudent.points;
+        const cardEl = cards.querySelector(`.card[data-id="${currentStudent.id}"] .points`);
+        if(cardEl) cardEl.textContent = currentStudent.points;
+        displayStudent();
+        await refreshHistoryViews();
+        renderRewards();
+        
+        statusText.textContent = `狀態：兌換成功 ✓ (${quantity}個)`;
+      } catch(e) {
+        console.error(e);
+        statusText.textContent = '狀態：兌換失敗';
+        if(e.message === '點數不足') {
+          alert('點數不足，無法兌換');
+        } else {
+          alert('兌換失敗，請重試');
+        }
+      }
+    }
+
+    // ====== 管理員：新增/刪除獎勵 ======
+    const rewardName = document.getElementById('rewardName');
+    const rewardDesc = document.getElementById('rewardDesc');
+    const rewardCost = document.getElementById('rewardCost');
+    const rewardIcon = document.getElementById('rewardIcon');
+    const addRewardBtn = document.getElementById('addRewardBtn');
+
+    addRewardBtn.addEventListener('click', async () => {
+      const name = rewardName.value.trim();
+      const desc = rewardDesc.value.trim();
+      const cost = Number(rewardCost.value);
+      const icon = rewardIcon.value.trim() || '🎁';
+
+      if(!name) {
+        alert('請輸入獎勵名稱');
+        return;
+      }
+      if(!cost || cost < 1) {
+        alert('請輸入有效的點數（大於0）');
+        return;
+      }
+
+      try {
+        await db.collection('rewards').add({
+          name,
+          description: desc,
+          cost,
+          icon,
+          createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+
+        rewardName.value = '';
+        rewardDesc.value = '';
+        rewardCost.value = '';
+        rewardIcon.value = '';
+
+        await loadRewards();
+        alert('獎勵新增成功！');
+      } catch(e) {
+        console.error(e);
+        alert('新增失敗，請重試');
+      }
+    });
+
+    function renderRewardsList() {
+      if(allRewards.length === 0) {
+        rewardsList.innerHTML = '<div class="empty" style="padding:20px">尚無獎勵</div>';
+        return;
+      }
+
+      rewardsList.innerHTML = allRewards.map(r => `
+        <div class="reward-item">
+          <div class="info">
+            <strong>${r.icon || '🎁'} ${r.name}</strong> - ${r.cost} 點
+            ${r.description ? `<br><small style="color:var(--muted)">${r.description}</small>` : ''}
+          </div>
+          <div class="actions">
+            <button class="btn btn-sm ghost" onclick="deleteReward('${r.id}')">刪除</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    window.deleteReward = async function(rewardId) {
+      if(!confirm('確定要刪除此獎勵嗎？')) return;
+
+      try {
+        await db.collection('rewards').doc(rewardId).delete();
+        await loadRewards();
+        alert('刪除成功');
+      } catch(e) {
+        console.error(e);
+        alert('刪除失敗，請重試');
+      }
+    };
+
+    const adminPanel = document.getElementById('adminPanel');
+    const adminToggle = document.getElementById('adminToggle');
+    const adminToggleHint = document.getElementById('adminToggleHint');
+    adminToggle.addEventListener('click', () => {
+      adminPanel.classList.toggle('collapsed');
+      adminToggleHint.textContent = adminPanel.classList.contains('collapsed') ? '（點這裡展開）' : '（點這裡收合）';
+    });
+
+    redeemClose.addEventListener('click', closeRedeemModal);
+    redeemModal.addEventListener('click', (e) => {
+      if(e.target === redeemModal) closeRedeemModal();
+    });
+
+    logFilterPending.addEventListener('click', () => {
+      logShowAll = false;
+      logFilterPending.classList.add('active');
+      logFilterAll.classList.remove('active');
+      renderClassLog();
+    });
+    logFilterAll.addEventListener('click', () => {
+      logShowAll = true;
+      logFilterAll.classList.add('active');
+      logFilterPending.classList.remove('active');
+      renderClassLog();
+    });
+
+    // ====== 啟動 ======
+    (async function start(){
+      await loadStudents();
+      await loadRewards();
+      await loadAllHistory();
+    })();
+  </script>
+</body>
+</html>
+
